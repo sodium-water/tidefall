@@ -1,0 +1,3 @@
+{"name":"step_board","says":"a boot on wet wooden pier planks outdoors","space":"dry","layers":[
+ {"sound":"land/wood","gain":-2,"lowpass":6000},
+ {"sound":"step/puddle","gain":-17,"at":0.01,"lowpass":4000}]}

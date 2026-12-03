@@ -1,0 +1,4 @@
+{"name":"stalker_scream","says":"a sudden inhuman shriek, a jump scare","space":"room","layers":[
+ {"sound":"scream/person","pitch":-6,"gain":-1},
+ {"sound":"lion/roar","cut":[0.0,1.6],"pitch":-3,"gain":-5,"fade_out":0.5},
+ {"sound":"boom/short","gain":-4}]}

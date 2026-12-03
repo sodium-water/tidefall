@@ -1,0 +1,2 @@
+{"name":"steps_upstairs","says":"slow footsteps on the floor above, muffled","space":"room","layers":[
+ {"sound":"step/floorboard","events":{"count":4,"gap":0.75,"loose":0.15,"softer":0.1},"lowpass":900,"gain":-3}]}

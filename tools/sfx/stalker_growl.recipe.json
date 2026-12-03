@@ -1,0 +1,4 @@
+{"name":"stalker_growl","says":"a wet thing growling from a puddle, gurgling","space":"room","layers":[
+ {"sound":"bear/growl","cut":[0.0,2.5],"pitch":2,"gain":-2,"fade_out":0.6},
+ {"sound":"drain/gurgle","cut":[3.5,6.0],"pitch":-5,"gain":-8,"lowpass":2500},
+ {"sound":"drip/bloop","scatter":{"rate":4,"dur":2.0,"pitch":5,"gain":8},"gain":-14}]}

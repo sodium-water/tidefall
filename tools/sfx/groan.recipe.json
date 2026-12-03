@@ -1,0 +1,12 @@
+{
+ "name": "abyssal_groan",
+ "says": "a vast thing groaning far below in the deep sea, metal and flesh",
+ "space": "cathedral",
+ "dur": 5.0,
+ "layers": [
+  {"sound": "swell/gong", "pitch": -14, "gain": -4, "lowpass": 900},
+  {"sound": "bear/growl", "pitch": -12, "stretch": 1.6, "at": 0.4, "gain": -6, "lowpass": 700},
+  {"sound": "door/creak", "pitch": -17, "stretch": 1.5, "at": 0.8, "gain": -10, "lowpass": 1200},
+  {"source": "noise", "color": "brown", "dur": 5.0, "lowpass": [60, 140], "gain": -18, "fade_in": 1.0, "fade_out": 2.0}
+ ]
+}

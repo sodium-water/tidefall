@@ -15,7 +15,10 @@ use macroquad::prelude::*;
 use viewmodel::{FirstPersonViewmodel, HeldItem};
 use world::{RigWorld, terrain_height};
 use ocean::{OceanWorld, wave_height};
-use audio::StormAudio;
+use audio::{Place, StormAudio, Surface};
+use std::sync::atomic::{AtomicBool, Ordering};
+
+static UI_CLICKED: AtomicBool = AtomicBool::new(false);
 
 #[derive(PartialEq)]
 enum MenuPage { None, Main, Settings, Controls }
@@ -123,7 +126,11 @@ async fn main() {
     let mut was_grounded = true;
     let mut was_head_under = false;
     let mut prev_lightning: f32 = 0.0;
-    let mut step_accum: f32 = 0.0;
+    let mut last_step_idx: i64 = 0;
+    let mut last_step_y: f32 = 0.0;
+    let mut prev_stalker_mode = std::mem::discriminant(&entities::StalkerMode::Lurking);
+    let mut prev_lev_mode = std::mem::discriminant(&entities::LeviathanMode::Patrol);
+    let mut growl_cd: f32 = 0.0;
     let mut wet_visor_timer: f32 = 0.0;
     let mut is_grounded = true;
 
@@ -210,10 +217,12 @@ async fn main() {
                 status_toast = "[TEST] Leviathan summoned ahead — cut lights & noise to survive!".to_string();
                 toast_timer = 3.2;
             }
+            let prev_slot = hotbar_slot;
             if is_key_pressed(KeyCode::Key1) { hotbar_slot = 0; }
             if is_key_pressed(KeyCode::Key2) { hotbar_slot = 1; }
             if is_key_pressed(KeyCode::Key3) { hotbar_slot = 2; }
             if is_key_pressed(KeyCode::Key4) { hotbar_slot = 3; }
+            if hotbar_slot != prev_slot { audio.trigger_item_switch(); }
             vm.set_item(HeldItem::EmptyHands);
 
             let holding_scooter = hotbar_slot == 1 && scooter.owned && !scooter.in_world;
@@ -221,6 +230,7 @@ async fn main() {
                 shoulder_light_on = false;
             }
             if is_key_pressed(KeyCode::F) {
+                audio.trigger_light_click();
                 if holding_scooter {
                     scooter.light_on = !scooter.light_on;
                     shoulder_light_on = false;
@@ -319,10 +329,15 @@ async fn main() {
                     if !was_grounded {
                         land_dip = 0.14;
                         let fall_h = (air_peak_y - pos.y).max(0.0);
+                        if fall_h > 0.4 && fall_h <= 4.0 {
+                            // Landing from a jump: both feet hit, so a firm step on whatever is underfoot.
+                            let surf = step_surface(&rig, pos, pos.y - last_step_y);
+                            audio.trigger_step(surf, 0.6 + fall_h * 0.15);
+                        }
                         if fall_h > 4.0 {
                             let fall_dmg = (fall_h - 4.0) * 15.5;
                             health = (health - fall_dmg).max(0.0);
-                            audio.trigger_footstep(1.0, rig.is_indoors(pos));
+                            audio.trigger_body_fall(((fall_h - 4.0) / 8.0).clamp(0.0, 1.0));
                             status_toast = format!("Fall Damage: -{:.0} HP ({:.1}m drop)", fall_dmg, fall_h);
                             toast_timer = 2.6;
                             if fall_dmg >= 34.0 || health <= 0.01 {
@@ -437,37 +452,27 @@ async fn main() {
         prev_lightning = atmo.lightning_intensity;
 
         let cam_indoors = rig.is_indoors(cam_pos);
-        let ground_y = if (pos.x - 12.0).abs() <= 2.0 && pos.z >= 24.0 && pos.z <= 58.0 {
-            3.2
-        } else {
-            terrain_height(pos.x, pos.z)
-        };
-        let p_depth = HorrorAtmosphere::puddle_depth_at(pos.x, pos.z);
-        let in_puddle = !is_swimming
-            && !cam_indoors
-            && is_grounded
-            && (pos.y - ground_y).abs() < 0.22
-            && p_depth > 0.005;
-        let wading_intensity = if in_puddle && speed > 0.35 {
-            (speed / 5.5).clamp(0.15, 1.0) * (p_depth / 0.05).clamp(0.35, 1.0)
-        } else {
-            0.0
-        };
+        let mut wading_intensity = 0.0;
+        // The head bob dips once per stride (bob_y = sin(2 * bob_phase)), so a foot lands every
+        // half turn of bob_phase, at its lowest point. Play the step exactly there.
+        let step_idx = ((bob_phase - std::f32::consts::FRAC_PI_4 * 3.0) / std::f32::consts::PI).floor() as i64;
         if !is_swimming && is_grounded && speed > 0.35 {
-            step_accum += speed * dt;
-            if step_accum >= 1.55 {
-                step_accum = 0.0;
-                let speed_ratio = (speed / 4.5).clamp(0.2, 1.2);
-                if in_puddle {
-                    audio.trigger_puddle_step(speed_ratio * 0.85);
-                } else {
-                    audio.trigger_footstep(speed_ratio, cam_indoors);
-                }
+            let surf = step_surface(&rig, pos, pos.y - last_step_y);
+            if surf == Surface::Puddle {
+                let p_depth = HorrorAtmosphere::puddle_depth_at(pos.x, pos.z);
+                wading_intensity = (speed / 5.5).clamp(0.15, 1.0) * (p_depth / 0.05).clamp(0.35, 1.0);
+            }
+            if step_idx != last_step_idx {
+                audio.trigger_step(surf, (speed / 4.5).clamp(0.2, 1.2));
+                last_step_y = pos.y;
             }
         } else {
-            step_accum = 0.0;
+            last_step_y = pos.y;
         }
-        audio.update(dt, wading_intensity, cam_indoors);
+        last_step_idx = step_idx;
+        let place = if head_under { Place::Underwater } else if cam_indoors { Place::Indoors } else { Place::Outdoors };
+        let motor_on = hotbar_slot == 1 && scooter.owned && !scooter.in_world && is_swimming && speed > 0.4;
+        audio.update(dt, wading_intensity, place, if motor_on { (speed / 4.2).clamp(0.4, 1.0) } else { 0.0 });
 
         if menu == MenuPage::None {
             vm.update(mouse_delta, speed, is_swimming, dt);
@@ -761,8 +766,23 @@ async fn main() {
         let (dragged, latched, jumped) = stalker.update_ai(
             dt, time, pos, fwd_3d, in_lit_tower, is_swimming, noise_level, stamina, sanity,
         );
+        // Stalker: a wet growl whenever it starts stalking or hunting you, louder the closer it is.
+        growl_cd = (growl_cd - dt).max(0.0);
+        let st_mode = std::mem::discriminant(&stalker.mode);
+        if st_mode != prev_stalker_mode && stalker.active && growl_cd <= 0.0 {
+            let close = (1.0 - cam_pos.distance(stalker.pos) / 30.0).clamp(0.0, 1.0);
+            match stalker.mode {
+                entities::StalkerMode::TeaseStalk | entities::StalkerMode::Hunting
+                | entities::StalkerMode::BackLatch | entities::StalkerMode::Dragging => {
+                    audio.trigger_stalker_growl(close);
+                    growl_cd = 4.0;
+                }
+                _ => {}
+            }
+        }
+        prev_stalker_mode = st_mode;
         if jumped {
-            audio.schedule_thunder(1.0);
+            audio.trigger_stalker_scream();
             cam_pitch = (cam_pitch + 0.24).clamp(-1.4, 1.4);
             sanity = (sanity - 16.0).max(0.0);
             health = (health - 10.0).max(1.0);
@@ -812,13 +832,25 @@ async fn main() {
             let bearing = if rel_z > 0.5 { "AHEAD" } else if rel_z < -0.5 { "BEHIND" } else if rel_x > 0.0 { "STARBOARD" } else { "PORT" };
             let vert = if s_dir.y < -0.28 { "BELOW" } else if s_dir.y > 0.28 { "ABOVE" } else { "LEVEL" };
             sonar_readout = format!("HYDROPHONE PING: CONTACT {:.0}m {} ({})", s_dist, bearing, vert);
-            audio.trigger_ocean_splash();
+            audio.trigger_sonar();
         }
 
         let (lev_bit, lev_prox) = leviathan.update_ai(
             dt, time, cam_pos, vel, fwd_3d, is_swimming, noise_level, has_light_on, prev_light_on,
         );
         prev_light_on = has_light_on;
+        // Leviathan: a far whale-like call when it starts hunting for you, a roar when it charges.
+        let lv_mode = std::mem::discriminant(&leviathan.mode);
+        if lv_mode != prev_lev_mode && leviathan.active {
+            let close = (1.0 - cam_pos.distance(leviathan.pos) / 120.0).clamp(0.0, 1.0);
+            match leviathan.mode {
+                entities::LeviathanMode::Charge => audio.trigger_leviathan_roar(),
+                entities::LeviathanMode::Investigate | entities::LeviathanMode::SearchArea
+                | entities::LeviathanMode::SniffPass => audio.trigger_leviathan_call(close),
+                _ => {}
+            }
+        }
+        prev_lev_mode = lv_mode;
         if lev_bit {
             let knock = (cam_pos - leviathan.pos).normalize_or_zero();
             vel += knock * 14.0 + Vec3::Y * 3.0;
@@ -826,7 +858,7 @@ async fn main() {
             health = (health - 42.0).max(0.0);
             sanity = (sanity - 22.0).max(0.0);
             stalker.jumpscare_flash = 1.0;
-            audio.schedule_thunder(1.0);
+            audio.trigger_leviathan_roar();
             status_toast = "LEVIATHAN STRIKE! CUT LIGHTS & THRUSTERS!".to_string();
             toast_timer = 3.2;
         }
@@ -1059,8 +1091,31 @@ async fn main() {
             draw_pause_menu(&mut menu, &mut gender, &mut gear, &mut vm, &mut mouse_sens, &mut invert_y);
         }
 
+        if UI_CLICKED.swap(false, Ordering::Relaxed) { audio.trigger_menu_click(); }
         next_frame().await;
     }
+}
+
+/// What the player's feet are on. `climb` is the height change since the last step (stairs).
+fn step_surface(rig: &RigWorld, pos: Vec3, climb: f32) -> Surface {
+    if rig.is_indoors(pos + Vec3::Y * 0.5) {
+        return if climb.abs() > 0.08 { Surface::Stairs } else { Surface::Wood };
+    }
+    // The pier deck (x 10..14, z 24..59, deck top at y 3.2).
+    if pos.x >= 9.9 && pos.x <= 14.1 && pos.z >= 23.8 && pos.z <= 59.6 && (pos.y - 3.2).abs() < 0.35 {
+        return Surface::Board;
+    }
+    let th = terrain_height(pos.x, pos.z);
+    if (pos.y - th).abs() > 0.3 {
+        // Standing on a built structure outdoors: the lighthouse gallery and walkways are timber.
+        return if pos.y > 8.0 { Surface::Board } else { Surface::Rock };
+    }
+    if HorrorAtmosphere::puddle_depth_at(pos.x, pos.z) > 0.005 {
+        return Surface::Puddle;
+    }
+    let slope = (terrain_height(pos.x + 0.8, pos.z) - terrain_height(pos.x - 0.8, pos.z)).abs()
+        + (terrain_height(pos.x, pos.z + 0.8) - terrain_height(pos.x, pos.z - 0.8)).abs();
+    if slope > 0.9 { Surface::Rock } else { Surface::Dirt }
 }
 
 fn ui_button(x: f32, y: f32, w: f32, h: f32, label: &str) -> bool {
@@ -1070,7 +1125,9 @@ fn ui_button(x: f32, y: f32, w: f32, h: f32, label: &str) -> bool {
     draw_rectangle(x, y, w, h, bg);
     draw_rectangle_lines(x, y, w, h, 2.0, Color::from_rgba(110, 185, 235, 255));
     draw_text(label, x + 20.0, y + h * 0.64, 23.0, WHITE);
-    hovered && is_mouse_button_pressed(MouseButton::Left)
+    let clicked = hovered && is_mouse_button_pressed(MouseButton::Left);
+    if clicked { UI_CLICKED.store(true, Ordering::Relaxed); }
+    clicked
 }
 
 fn draw_pause_menu(menu: &mut MenuPage, gender: &mut Gender, gear: &mut GearMode, vm: &mut FirstPersonViewmodel, sens: &mut f32, invert_y: &mut bool) {

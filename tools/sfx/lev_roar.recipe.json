@@ -1,0 +1,4 @@
+{"name":"leviathan_roar","says":"a colossal sea monster roaring as it charges, under water","space":"hall","layers":[
+ {"sound":"lion/roar","pitch":-12,"lowpass":1200,"gain":0},
+ {"sound":"braam/brass","pitch":-5,"lowpass":700,"gain":-9},
+ {"sound":"bubble/rise","scatter":{"rate":20,"dur":2.5,"pitch":6,"gain":10},"gain":-12}]}

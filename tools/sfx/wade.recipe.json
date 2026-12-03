@@ -1,0 +1,12 @@
+{
+ "name": "wade_loop",
+ "says": "legs wading through knee deep sea water, steady sloshing",
+ "kind": "ambience",
+ "space": "dry",
+ "dur": 3.0,
+ "layers": [
+  {"sound": "step/puddle", "scatter": {"rate": 3.0, "dur": 3.0, "pitch": 3, "gain": 6, "pan": 0.3, "grain": 0.35}, "gain": -2},
+  {"sound": "splash/small", "scatter": {"rate": 1.2, "dur": 3.0, "pitch": 4, "gain": 8, "pan": 0.4}, "gain": -8, "lowpass": 5000},
+  {"sound": "underwater/deep", "dur": 3.0, "gain": -16, "lowpass": 900}
+ ]
+}

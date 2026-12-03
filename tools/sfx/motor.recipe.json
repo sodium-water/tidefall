@@ -1,0 +1,4 @@
+{"name":"scooter_motor","says":"an underwater scooter's electric motor and propeller whirring","kind":"ambience","dur":4.0,"space":"dry","layers":[
+ {"sound":"motorboat/run","cut":[1.0,5.0],"pitch":5,"lowpass":1400,"gain":-4},
+ {"sound":"bubble/rise","scatter":{"rate":5,"dur":4.0,"pitch":5,"gain":8},"gain":-12,"lowpass":3000},
+ {"sound":"underwater/deep","dur":4.0,"gain":-12}]}

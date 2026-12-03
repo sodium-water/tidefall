@@ -1,0 +1,4 @@
+{"name":"step_stairs","says":"a boot on a hollow wooden stair tread that creaks","space":"room","layers":[
+ {"sound":"step/floorboard","gain":0},
+ {"sound":"floor/creak","cut":[0.0,0.45],"pitch":-2,"gain":-11,"at":0.03,"fade_out":0.15},
+ {"sound":"boom/short","pitch":3,"gain":-16,"lowpass":400}]}

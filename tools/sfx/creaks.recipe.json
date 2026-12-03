@@ -1,0 +1,4 @@
+{"name":"lighthouse_creaks","says":"inside an old wooden lighthouse in a storm, timbers creaking, wind through gaps","kind":"ambience","dur":12.0,"space":"room","layers":[
+ {"sound":"wind/window","lowpass":1800,"gain":-8},
+ {"sound":"floor/creak","scatter":{"rate":0.5,"dur":12.0,"pitch":5,"gain":10},"pitch":-4,"gain":-10},
+ {"sound":"rain/roof","lowpass":900,"gain":-14}]}

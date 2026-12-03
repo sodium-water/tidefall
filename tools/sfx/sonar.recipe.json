@@ -1,0 +1,3 @@
+{"name":"sonar_ping","says":"a submarine sonar ping echoing out into the deep","space":"cathedral","layers":[
+ {"sound":"bicycle_bell/ring","cut":[0.0,0.6],"pitch":-9,"lowpass":2200,"gain":-2,"fade_out":0.3},
+ {"sound":"gong/hit","pitch":12,"lowpass":2500,"gain":-12,"fade_out":2.0}]}

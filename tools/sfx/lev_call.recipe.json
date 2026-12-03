@@ -1,0 +1,4 @@
+{"name":"leviathan_call","says":"a colossal sea creature calling far away in the deep, a whale-like moan","space":"cathedral","layers":[
+ {"sound":"cow/moo","pitch":-14,"stretch":1.8,"lowpass":900,"gain":0},
+ {"sound":"ship_horn/blast","pitch":-12,"lowpass":500,"gain":-12,"fade_in":0.8},
+ {"sound":"underwater/deep","dur":5.0,"gain":-18,"fade_in":1.0,"fade_out":1.5}]}

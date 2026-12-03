@@ -1,0 +1,2 @@
+{"name":"metal_far","says":"a heavy metal door booming shut somewhere far away","space":"cathedral","layers":[
+ {"sound":"gate/metal","pitch":-5,"lowpass":1100,"gain":0}]}
