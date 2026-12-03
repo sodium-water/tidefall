@@ -1,4 +1,4 @@
-﻿use macroquad::audio::{load_sound_from_bytes, play_sound, play_sound_once, set_sound_volume, PlaySoundParams, Sound};
+use macroquad::audio::{load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound};
 use macroquad::rand::gen_range;
 
 // Sound effects are rendered offline with earshot (tools/sfx/render.py) and baked into the binary.
@@ -31,27 +31,51 @@ impl Takes {
             i = (i + 1) % n;
         }
         self.last = i;
-        let s = &self.sounds[i];
-        set_sound_volume(s, (volume * gen_range(0.85, 1.0)).clamp(0.0, 1.0));
-        play_sound_once(s);
+        play_at(&self.sounds[i], volume * gen_range(0.85, 1.0));
     }
 }
 
-/// A sound that loops forever and glides toward a target volume.
+/// Plays a one-shot at a given volume. The volume goes with the play message, so it neither
+/// plays at full volume nor changes the volume of other copies of the sound still ringing.
+fn play_at(s: &Sound, volume: f32) {
+    play_sound(s, PlaySoundParams { looped: false, volume: volume.clamp(0.0, 1.0) });
+}
+
+/// Below this a loop is inaudible, so it is stopped and the mixer skips it.
+const BED_SILENT: f32 = 0.002;
+/// Smallest volume change worth sending to the audio thread.
+const BED_STEP: f32 = 0.004;
+
+/// A looping sound that glides toward a target volume. It is only in the mixer while audible.
 struct Bed {
     sound: Sound,
     vol: f32,
+    sent: f32,
+    playing: bool,
 }
 
 impl Bed {
     fn start(sound: Sound) -> Self {
-        play_sound(&sound, PlaySoundParams { looped: true, volume: 0.0 });
-        Self { sound, vol: 0.0 }
+        Self { sound, vol: 0.0, sent: 0.0, playing: false }
     }
 
     fn glide(&mut self, target: f32, rate: f32, dt: f32) {
         self.vol += (target - self.vol) * (dt * rate).min(1.0);
-        set_sound_volume(&self.sound, self.vol.clamp(0.0, 1.0));
+        let vol = self.vol.clamp(0.0, 1.0);
+        if !self.playing {
+            if target > BED_SILENT && vol > BED_SILENT {
+                play_sound(&self.sound, PlaySoundParams { looped: true, volume: vol });
+                self.playing = true;
+                self.sent = vol;
+            }
+        } else if target <= BED_SILENT && vol <= BED_SILENT {
+            stop_sound(&self.sound);
+            self.playing = false;
+            self.vol = 0.0;
+        } else if (vol - self.sent).abs() > BED_STEP {
+            set_sound_volume(&self.sound, vol);
+            self.sent = vol;
+        }
     }
 }
 
@@ -155,8 +179,7 @@ impl StormAudio {
     }
 
     fn once(s: &Sound, vol: f32) {
-        set_sound_volume(s, vol.clamp(0.0, 1.0));
-        play_sound_once(s);
+        play_at(s, vol);
     }
 
     // ---- footsteps and body ----

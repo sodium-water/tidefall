@@ -128,6 +128,7 @@ async fn main() {
     let mut prev_lightning: f32 = 0.0;
     let mut last_step_idx: i64 = 0;
     let mut last_step_y: f32 = 0.0;
+    let mut surf_cache: (Vec3, Surface, f32) = (Vec3::splat(1.0e6), Surface::Dirt, 0.0);
     let mut prev_stalker_mode = std::mem::discriminant(&entities::StalkerMode::Lurking);
     let mut prev_lev_mode = std::mem::discriminant(&entities::LeviathanMode::Patrol);
     let mut growl_cd: f32 = 0.0;
@@ -331,7 +332,7 @@ async fn main() {
                         let fall_h = (air_peak_y - pos.y).max(0.0);
                         if fall_h > 0.4 && fall_h <= 4.0 {
                             // Landing from a jump: both feet hit, so a firm step on whatever is underfoot.
-                            let surf = step_surface(&rig, pos, pos.y - last_step_y);
+                            let (surf, _) = step_surface(&rig, pos, pos.y - last_step_y);
                             audio.trigger_step(surf, 0.6 + fall_h * 0.15);
                         }
                         if fall_h > 4.0 {
@@ -457,12 +458,18 @@ async fn main() {
         // half turn of bob_phase, at its lowest point. Play the step exactly there.
         let step_idx = ((bob_phase - std::f32::consts::FRAC_PI_4 * 3.0) / std::f32::consts::PI).floor() as i64;
         if !is_swimming && is_grounded && speed > 0.35 {
-            let surf = step_surface(&rig, pos, pos.y - last_step_y);
+            // The ground lookup costs ~15 terrain samples, so only redo it after moving a bit
+            // or when a foot lands (stairs depend on the climb since the last step).
+            let stepping = step_idx != last_step_idx;
+            if stepping || pos.distance_squared(surf_cache.0) > 0.25 * 0.25 {
+                let (surf, depth) = step_surface(&rig, pos, pos.y - last_step_y);
+                surf_cache = (pos, surf, depth);
+            }
+            let (_, surf, p_depth) = surf_cache;
             if surf == Surface::Puddle {
-                let p_depth = HorrorAtmosphere::puddle_depth_at(pos.x, pos.z);
                 wading_intensity = (speed / 5.5).clamp(0.15, 1.0) * (p_depth / 0.05).clamp(0.35, 1.0);
             }
-            if step_idx != last_step_idx {
+            if stepping {
                 audio.trigger_step(surf, (speed / 4.5).clamp(0.2, 1.2));
                 last_step_y = pos.y;
             }
@@ -1096,26 +1103,28 @@ async fn main() {
     }
 }
 
-/// What the player's feet are on. `climb` is the height change since the last step (stairs).
-fn step_surface(rig: &RigWorld, pos: Vec3, climb: f32) -> Surface {
+/// What the player's feet are on, and the puddle depth there (0 if none).
+/// `climb` is the height change since the last step (stairs).
+fn step_surface(rig: &RigWorld, pos: Vec3, climb: f32) -> (Surface, f32) {
     if rig.is_indoors(pos + Vec3::Y * 0.5) {
-        return if climb.abs() > 0.08 { Surface::Stairs } else { Surface::Wood };
+        return (if climb.abs() > 0.08 { Surface::Stairs } else { Surface::Wood }, 0.0);
     }
     // The pier deck (x 10..14, z 24..59, deck top at y 3.2).
     if pos.x >= 9.9 && pos.x <= 14.1 && pos.z >= 23.8 && pos.z <= 59.6 && (pos.y - 3.2).abs() < 0.35 {
-        return Surface::Board;
+        return (Surface::Board, 0.0);
     }
     let th = terrain_height(pos.x, pos.z);
     if (pos.y - th).abs() > 0.3 {
         // Standing on a built structure outdoors: the lighthouse gallery and walkways are timber.
-        return if pos.y > 8.0 { Surface::Board } else { Surface::Rock };
+        return (if pos.y > 8.0 { Surface::Board } else { Surface::Rock }, 0.0);
     }
-    if HorrorAtmosphere::puddle_depth_at(pos.x, pos.z) > 0.005 {
-        return Surface::Puddle;
+    let depth = HorrorAtmosphere::puddle_depth_at(pos.x, pos.z);
+    if depth > 0.005 {
+        return (Surface::Puddle, depth);
     }
     let slope = (terrain_height(pos.x + 0.8, pos.z) - terrain_height(pos.x - 0.8, pos.z)).abs()
         + (terrain_height(pos.x, pos.z + 0.8) - terrain_height(pos.x, pos.z - 0.8)).abs();
-    if slope > 0.9 { Surface::Rock } else { Surface::Dirt }
+    (if slope > 0.9 { Surface::Rock } else { Surface::Dirt }, 0.0)
 }
 
 fn ui_button(x: f32, y: f32, w: f32, h: f32, label: &str) -> bool {
